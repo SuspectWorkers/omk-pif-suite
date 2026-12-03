@@ -84,7 +84,7 @@ if [ -f "$OMK_INJ" ]; then
 fi
 
 reload_omk
-rm -f "$STATE_DB" "$QUOTA_FILE" "$LOG_FILE" "$CRL_CACHE" 2>/dev/null || true
+rm -f "$STATE_DB" "$QUOTA_FILE" "$LOG_FILE" "$CRL_CACHE" "$RKP_MFR_FILE" 2>/dev/null || true
 if [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
   pm uninstall "$PROBE_PKG" >/dev/null 2>&1 || true
 fi

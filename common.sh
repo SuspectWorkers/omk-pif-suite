@@ -17,6 +17,8 @@ PROJECT_NUM_CFG=/data/adb/omk_pif_sync_project_number
 QUOTA_FILE=/data/adb/omk_probe_quota.dat
 LAST_STATUS_FILE=/data/adb/omk_last_status.dat
 STATE_DB=/data/adb/omk_pif_suite_state.db
+RKP_MFR_FILE=/data/adb/omk_rkp_manufacturer
+NO_MFR_SPOOF_FLAG=/data/adb/omk_pif_sync_no_mfr_spoof
 PROBE_PKG=com.omk.integrityprobe
 PROBE_APK_MOD=/data/adb/modules/omk_pif_suite/probe/OMKIntegrityProbe.apk
 CRL_URL="https://android.googleapis.com/attestation/status"
@@ -292,6 +294,7 @@ enable_basic_fallback() {
   reload_omk
   cleanup_google
   reset_finsky_integrity_cache
+  rm -f "$RKP_MFR_FILE" 2>/dev/null || true
   save_last_status 1 0 0 REVOKED
   trace_msg "Режим BASIC активирован (устройство пройдёт базовую проверку)"
 }
@@ -978,6 +981,211 @@ validate_keybox_file() {
   return 0
 }
 
+extract_rkp_info() {
+  local kb_file="$1" kb_tmp found cf res
+  [ -s "$kb_file" ] || return 1
+  kb_tmp="/data/local/tmp/omk_rkp_chk.$$"
+  mkdir -p "$kb_tmp" || return 1
+  sed 's/-----BEGIN CERTIFICATE-----/\n-----BEGIN CERTIFICATE-----\n/g; s/-----END CERTIFICATE-----/\n-----END CERTIFICATE-----\n/g' "$kb_file" \
+  | awk -v dir="$kb_tmp" '
+    /-----BEGIN CERTIFICATE-----/ { inside=1; n++; next }
+    /-----END CERTIFICATE-----/ { close(dir "/" n); inside=0; next }
+    inside { gsub(/[[:space:]]/, ""); print > (dir "/" n) }
+  ' || { rm -rf "$kb_tmp"; return 1; }
+
+  found=""
+  for cf in "$kb_tmp"/[0-9]*; do
+    [ -f "$cf" ] || continue
+    base64 -d < "$cf" > "$kb_tmp/c.der" 2>/dev/null || continue
+    res=$(od -An -v -tx1 "$kb_tmp/c.der" | tr -d ' \n' | awk '
+      function hex2int(h,  i,d,v) {
+        v = 0
+        for (i = 1; i <= length(h); i++) {
+          d = index("0123456789abcdef", substr(h, i, 1)) - 1
+          if (d < 0) return -1
+          v = v * 16 + d
+        }
+        return v
+      }
+      function byte(p) { return hex2int(substr(hex, p, 2)) }
+      function cbor_uint(ai,  val) {
+        if (ai < 24) return ai
+        if (ai == 24) { val = byte(cp); cp += 2; return val }
+        if (ai == 25) { val = hex2int(substr(hex, cp, 4)); cp += 4; return val }
+        if (ai == 26) { val = hex2int(substr(hex, cp, 8)); cp += 8; return val }
+        return -1
+      }
+      function cbor_skip(  b,mt,ai,ln,i) {
+        if (cp + 1 > lim) return 0
+        b = byte(cp); cp += 2
+        mt = int(b / 32); ai = b % 32
+        if (mt == 0 || mt == 1) { return cbor_uint(ai) >= 0 }
+        if (mt == 2 || mt == 3) {
+          ln = cbor_uint(ai); if (ln < 0) return 0
+          cp += ln * 2; return cp - 1 <= lim
+        }
+        if (mt == 4) {
+          ln = cbor_uint(ai); if (ln < 0) return 0
+          for (i = 0; i < ln; i++) if (!cbor_skip()) return 0
+          return 1
+        }
+        if (mt == 5) {
+          ln = cbor_uint(ai); if (ln < 0) return 0
+          for (i = 0; i < ln * 2; i++) if (!cbor_skip()) return 0
+          return 1
+        }
+        if (mt == 6) { cbor_uint(ai); return cbor_skip() }
+        if (mt == 7) {
+          if (ai == 24) cp += 2
+          else if (ai == 25) cp += 4
+          else if (ai == 26) cp += 8
+          else if (ai == 27) cp += 16
+          return cp - 1 <= lim
+        }
+        return 0
+      }
+      function hex_to_ascii(h,  s,i,c) {
+        s = ""
+        for (i = 1; i <= length(h); i += 2) {
+          c = hex2int(substr(h, i, 2))
+          if (c >= 32 && c <= 126 && c != 124) s = s sprintf("%c", c)
+        }
+        return s
+      }
+      {
+        hex = tolower($0); lim = length(hex)
+        oid = "2b06010401d67902011e"
+        idx = index(hex, oid)
+        if (!idx) exit
+        cp = idx + length(oid)
+        if (substr(hex, cp, 2) == "01") {
+          blen = byte(cp + 2)
+          cp += 4 + blen * 2
+        }
+        if (substr(hex, cp, 2) != "04") exit
+        olen = byte(cp + 2); cp += 4
+        if (olen >= 128) {
+          nb = olen - 128
+          cp += nb * 2
+        }
+        b = byte(cp); cp += 2
+        mt = int(b / 32); ai = b % 32
+        if (mt != 5) exit
+        cnt = cbor_uint(ai)
+        mfr = ""; appr = ""
+        for (i = 0; i < cnt && cp + 1 <= lim; i++) {
+          kb = byte(cp); kmt = int(kb / 32); kai = kb % 32
+          if (kmt == 0 && kai == 3) {
+            cp += 2
+            vb = byte(cp); cp += 2
+            vmt = int(vb / 32); vai = vb % 32
+            if (vmt == 3) {
+              vlen = cbor_uint(vai)
+              if (vlen > 0 && cp + vlen * 2 - 1 <= lim) {
+                mfr = hex_to_ascii(substr(hex, cp, vlen * 2))
+                cp += vlen * 2
+              } else exit
+            } else { cp -= 2; if (!cbor_skip()) exit }
+          } else if (kmt == 0 && kai == 5) {
+            cp += 2
+            vb = byte(cp); vmt = int(vb / 32); vai = vb % 32
+            if (vmt == 5) {
+              cp += 2
+              scnt = cbor_uint(vai)
+              for (j = 0; j < scnt && cp + 1 <= lim; j++) {
+                skb = byte(cp); skmt = int(skb / 32); skai = skb % 32
+                if (skmt == 0 && skai == 1) {
+                  cp += 2
+                  svb = byte(cp); cp += 2
+                  svmt = int(svb / 32); svai = svb % 32
+                  if (svmt == 3) {
+                    svlen = cbor_uint(svai)
+                    if (svlen > 0 && cp + svlen * 2 - 1 <= lim) {
+                      appr = hex_to_ascii(substr(hex, cp, svlen * 2))
+                      cp += svlen * 2
+                    } else exit
+                  } else { cp -= 2; if (!cbor_skip()) exit }
+                } else {
+                  if (!cbor_skip()) exit
+                  if (!cbor_skip()) exit
+                }
+              }
+            } else { if (!cbor_skip()) exit }
+          } else {
+            if (!cbor_skip()) exit
+            if (!cbor_skip()) exit
+          }
+        }
+        if (mfr != "" || appr != "") {
+          print mfr "|" appr
+          exit
+        }
+      }
+    ')
+    if [ -n "$res" ]; then
+      found="$res"
+      break
+    fi
+  done
+  rm -rf "$kb_tmp"
+  [ -n "$found" ] && { printf '%s' "$found"; return 0; }
+  return 1
+}
+
+extract_rkp_manufacturer() {
+  local info mfr
+  info=$(extract_rkp_info "$1" 2>/dev/null) || return 1
+  mfr=${info%%"|"*}
+  [ -n "$mfr" ] || return 1
+  printf '%s' "$mfr"
+}
+
+extract_rkp_approval() {
+  local info appr
+  info=$(extract_rkp_info "$1" 2>/dev/null) || return 1
+  appr=${info#*"|"}
+  [ -n "$appr" ] || return 1
+  printf '%s' "$appr"
+}
+
+sync_rkp_manufacturer() {
+  local kb_file="${1:-$OMK_KEYBOX}" inj_en mfr
+  if [ -f "$NO_MFR_SPOOF_FLAG" ] || [ ! -s "$kb_file" ]; then
+    rm -f "$RKP_MFR_FILE" 2>/dev/null || true
+    return 0
+  fi
+  if [ -f "$OMK_INJ" ]; then
+    inj_en=$(toml_get_in_section "$OMK_INJ" main enabled 2>/dev/null || echo "true")
+    if [ "$inj_en" = "false" ]; then
+      rm -f "$RKP_MFR_FILE" 2>/dev/null || true
+      return 0
+    fi
+  fi
+  mfr=$(extract_rkp_manufacturer "$kb_file" 2>/dev/null || true)
+  if [ -n "$mfr" ]; then
+    mkdir -p /data/adb 2>/dev/null || true
+    printf '%s\n' "$mfr" > "$RKP_MFR_FILE"
+    chmod 0644 "$RKP_MFR_FILE" 2>/dev/null || true
+  else
+    rm -f "$RKP_MFR_FILE" 2>/dev/null || true
+  fi
+  return 0
+}
+
+check_rkp_mfr_reboot() {
+  local rkp_mfr cur_mfr
+  [ -f "$NO_MFR_SPOOF_FLAG" ] && return 0
+  [ -s "$RKP_MFR_FILE" ] || return 0
+  rkp_mfr=$(tr -d '\r\n' < "$RKP_MFR_FILE" 2>/dev/null || true)
+  [ -n "$rkp_mfr" ] || return 0
+  cur_mfr=$(getprop ro.product.manufacturer 2>/dev/null || true)
+  if [ "$cur_mfr" != "$rkp_mfr" ]; then
+    printf '%s' "$rkp_mfr"
+    return 1
+  fi
+  return 0
+}
+
 install_keybox_file() {
   local src_xml="$1" new_hash old_hash
   new_hash=$(sha256sum "$src_xml" 2>/dev/null | awk '{print $1}')
@@ -1001,11 +1209,12 @@ install_keybox_file() {
   chmod 0600 "$TS_DIR/keybox.xml"
   set_omk_injector_enabled true || return 1
   set_pif_prop spoofProvider 0
+  sync_rkp_manufacturer "$OMK_KEYBOX" || true
   return 0
 }
 
 fetch_specter_keybox() {
-  local out_xml="$1" cat_file now_iso candidates raw_blob dec_blob old_ifs line src ver
+  local out_xml="$1" cat_file now_iso candidates raw_blob dec_blob fallback_xml old_ifs line src ver appr
   cat_file="/data/local/tmp/omk_specter_cat.$$"
   if ! download_url "$SPECTER_CATALOG_PRIMARY" > "$cat_file" 2>/dev/null || ! grep -q '"entries"' "$cat_file" 2>/dev/null; then
     download_url "$SPECTER_CATALOG_FALLBACK" > "$cat_file" 2>/dev/null || true
@@ -1044,6 +1253,8 @@ fetch_specter_keybox() {
 
   raw_blob="/data/local/tmp/omk_specter.b64.$$"
   dec_blob="/data/local/tmp/omk_specter.std.$$"
+  fallback_xml="${out_xml}.fallback.$$"
+  rm -f "$fallback_xml"
   old_ifs="$IFS"
   IFS='
 '
@@ -1063,6 +1274,19 @@ fetch_specter_keybox() {
     base64 -d < "$dec_blob" > "$out_xml" 2>/dev/null || true
     rm -f "$raw_blob" "$dec_blob"
     if validate_keybox_file "$out_xml"; then
+      appr=$(extract_rkp_approval "$out_xml" 2>/dev/null || echo "")
+      if [ "$appr" = "NOT_APPROVED" ]; then
+        trace_msg "Keybox Specter ($src/$ver) живой, но RKP NOT_APPROVED — ищем APPROVED..."
+        if [ ! -s "$fallback_xml" ]; then
+          mv -f "$out_xml" "$fallback_xml"
+        else
+          rm -f "$out_xml"
+        fi
+        IFS='
+'
+        continue
+      fi
+      rm -f "$fallback_xml"
       trace_msg "Keybox Specter ($src/$ver) живой и прошёл проверку CRL!"
       return 0
     fi
@@ -1071,6 +1295,11 @@ fetch_specter_keybox() {
   done
   IFS="$old_ifs"
   rm -f "$raw_blob" "$dec_blob" "$out_xml"
+  if [ -s "$fallback_xml" ]; then
+    mv -f "$fallback_xml" "$out_xml"
+    trace_msg "Используем живой резервный keybox Specter (NOT_APPROVED)"
+    return 0
+  fi
   return 1
 }
 
@@ -1410,6 +1639,7 @@ sync_omk_config() {
   chown 1017:1017 "$OMK_CFG"
   chmod 0660 "$OMK_CFG"
   ensure_injector_scoop
+  sync_rkp_manufacturer "$OMK_KEYBOX" || true
   trace_msg "Синхронизирован Oh My KeyMint: $device (патч $security_patch)"
   return 0
 }

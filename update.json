@@ -1,6 +1,6 @@
 {
-  "version": "v1.8.4",
-  "versionCode": 184,
-  "zipUrl": "https://github.com/SuspectWorkers/omk-pif-suite/releases/download/v1.8.4/omk_pif_suite.zip",
+  "version": "v1.8.5",
+  "versionCode": 185,
+  "zipUrl": "https://github.com/SuspectWorkers/omk-pif-suite/releases/download/v1.8.5/omk_pif_suite.zip",
   "changelog": "https://raw.githubusercontent.com/SuspectWorkers/omk-pif-suite/main/changelog.md"
 }

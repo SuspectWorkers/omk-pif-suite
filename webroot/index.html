@@ -155,6 +155,16 @@
               <span class="slider"></span>
             </label>
           </div>
+          <div class="switch-item">
+            <div class="switch-info">
+              <strong>Не менять системного производителя под RKP (no_mfr_spoof)</strong>
+              <span class="hint">Флаг <code>/data/adb/omk_pif_sync_no_mfr_spoof</code>: не синхронизировать <code>ro.product.manufacturer</code> с RKP <code>map[3]</code> при загрузке</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="chkNoMfrSpoof" />
+              <span class="slider"></span>
+            </label>
+          </div>
         </div>
         <div class="actions-row">
           <button class="btn btn-accent" id="btnOmkSync">Full Sync (action.sh)</button>

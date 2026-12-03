@@ -44,6 +44,8 @@ MODDIR="${0%/*}"
     NEW_KB=$(sha256sum "$OMK_KEYBOX" 2>/dev/null | awk '{print $1}')
     if [ "$OLD_PIF" != "$NEW_PIF" ] || [ "$OLD_KB" != "$NEW_KB" ]; then
       sync_omk_config && reload_omk
+    else
+      sync_rkp_manufacturer "$OMK_KEYBOX" || true
     fi
   fi
 

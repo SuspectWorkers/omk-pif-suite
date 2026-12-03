@@ -1,5 +1,11 @@
 # OMK PIF Suite Changelog
 
+## v1.8.5
+- Added RKP `ProvisioningInfo` CBOR parser (`OID 1.3.6.1.4.1.11129.2.1.30`) in `common.sh` to extract `map[3]` manufacturer and `map[5][1]` approval status from live keyboxes.
+- Added pre-zygote `post-fs-data.sh` sync so `ro.product.manufacturer` (and `ro.product.manufacturer_for_attestation` / `ro.product.vendor.manufacturer` on Android 14+) matches the active keybox `RKP map[3]` before `zygote` initializes `Build.MANUFACTURER`, eliminating TEE RKP manufacturer mismatch detections without creating runtime `Build` vs `libc` property inconsistencies.
+- Updated Specter keybox selection to prefer `APPROVED` RKP entries over `NOT_APPROVED` ones while still falling back if needed.
+- Added `/data/adb/omk_pif_sync_no_mfr_spoof` opt-out flag, WebUI toggle (`no_mfr_spoof`), and reboot-needed indicator when a newly installed keybox changes `RKP map[3]`.
+
 ## v1.8.4
 - Automatically populates Oh My KeyMint `scoop` in `injector.toml` with all installed user apps (`pm list packages -3`, excluding root managers) while keeping `[filter]` `block_android_package = true` and `allow_unknown_package = false` intact so every user app receives the emulated locked-bootloader TEE.
 - Updated boot sync (`service.sh`) to preserve working fingerprints and live keyboxes on reboot instead of overwriting them unconditionally.

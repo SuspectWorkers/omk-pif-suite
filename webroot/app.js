@@ -8,6 +8,8 @@
   const OMK_INJ = '/data/misc/keystore/omk/injector.toml';
   const KEEP_KB_FLAG = '/data/adb/omk_pif_sync_keep_keybox';
   const NO_TANGOR_FLAG = '/data/adb/omk_pif_sync_no_tangorpro';
+  const NO_MFR_SPOOF_FLAG = '/data/adb/omk_pif_sync_no_mfr_spoof';
+  const RKP_MFR_FILE = '/data/adb/omk_rkp_manufacturer';
   const PROVIDER_CFG = '/data/adb/omk_pif_sync_provider';
   const CUSTOM_URL_CFG = '/data/adb/omk_pif_sync_keybox_url';
   const QUOTA_FILE = '/data/adb/omk_probe_quota.dat';
@@ -493,7 +495,10 @@
         `echo "FAPI=$(getprop ro.product.first_api_level)"\n` +
         `echo "KEEPKB=$([ -f ${KEEP_KB_FLAG} ] && echo 1 || echo 0)"\n` +
         `echo "NOTANG=$([ -f ${NO_TANGOR_FLAG} ] && echo 1 || echo 0)"\n` +
-        `echo "PROV=$([ -f ${PROVIDER_CFG} ] && cat ${PROVIDER_CFG} 2>/dev/null | tr -d '\\r\\n')"\n` +
+        `echo "NOMFR=$([ -f ${NO_MFR_SPOOF_FLAG} ] && echo 1 || echo 0)"\n` +
+        `echo "RKPMFR=$([ -s ${RKP_MFR_FILE} ] && cat ${RKP_MFR_FILE} 2>/dev/null | tr -d '\\r\\n')"\n` +
+        `echo "CURMFR=$(getprop ro.product.manufacturer)"\n` +
+        `echo "PROV=$([ -f ${PROVIDER_CFG} ] && cat ${PROVIDER_CFG} 2>/dev/null | tr -d '\\r\\n')"` + "\n" +
         `echo "CURL=$([ -f ${CUSTOM_URL_CFG} ] && cat ${CUSTOM_URL_CFG} 2>/dev/null | tr -d '\\r\\n')"\n` +
         `echo "QUOTA=$([ -f ${QUOTA_FILE} ] && cat ${QUOTA_FILE} 2>/dev/null | tr -d '\\r\\n')"\n` +
         `echo "LSTAT=$([ -f ${LAST_STATUS_FILE} ] && cat ${LAST_STATUS_FILE} 2>/dev/null | tr -d '\\r\\n')"\n` +
@@ -583,6 +588,16 @@
       }
       document.getElementById('chkKeepKeybox').checked = map.KEEPKB === '1';
       document.getElementById('chkNoTangorpro').checked = map.NOTANG === '1';
+      const noMfrEl = document.getElementById('chkNoMfrSpoof');
+      if (noMfrEl) noMfrEl.checked = map.NOMFR === '1';
+      const metaEl = document.getElementById('metaNote');
+      if (metaEl && map.RKPMFR && map.NOMFR !== '1') {
+        const rkpHint = map.CURMFR === map.RKPMFR
+          ? `RKP: ${map.RKPMFR} (OK)`
+          : `RKP: ${map.RKPMFR} (сейчас ${map.CURMFR || '?'} — нужна перезагрузка)`;
+        const baseMeta = state.metaComments.length ? state.metaComments.join(' | ') : 'Конфигурация загружена';
+        metaEl.textContent = `${baseMeta} • ${rkpHint}`;
+      }
       const provSel = document.getElementById('selProvider');
       if (provSel) {
         provSel.value = ['auto', 'specter', 'meowdump', 'yurikey', 'custom'].includes(map.PROV) ? map.PROV : 'auto';
@@ -1007,10 +1022,13 @@
           checks: { basic: true, device: false, strong: false }
         };
       } else if (sOk || dOk) {
+        const rebootNote = map.RESULT_MFR_REBOOT === '1' && map.RESULT_RKP_MFR
+          ? ` • Нужна перезагрузка для RKP (${map.RESULT_RKP_MFR})`
+          : '';
         overlay = {
           valid: true,
           title: sOk ? 'MEETS_STRONG_INTEGRITY' : 'MEETS_DEVICE_INTEGRITY',
-          subtitle: `Профиль: ${map.RESULT_PROFILE || '-'}${map.RESULT_SKIPPED_UPDATE === '1' ? ' • Уже активно' : ''}`,
+          subtitle: `Профиль: ${map.RESULT_PROFILE || '-'}${map.RESULT_SKIPPED_UPDATE === '1' ? ' • Уже активно' : ''}${rebootNote}`,
           checks
         };
       } else {
@@ -1070,6 +1088,8 @@
 
     document.getElementById('chkKeepKeybox').addEventListener('change', e => toggleFlag(KEEP_KB_FLAG, e.target.checked, 'keep_keybox'));
     document.getElementById('chkNoTangorpro').addEventListener('change', e => toggleFlag(NO_TANGOR_FLAG, e.target.checked, 'no_tangorpro'));
+    const chkNoMfr = document.getElementById('chkNoMfrSpoof');
+    if (chkNoMfr) chkNoMfr.addEventListener('change', e => toggleFlag(NO_MFR_SPOOF_FLAG, e.target.checked, 'no_mfr_spoof'));
 
     document.getElementById('verboseLogs').addEventListener('change', e => {
       state.adv.verboseLogs = e.target.value;

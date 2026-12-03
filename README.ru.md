@@ -31,10 +31,10 @@
    Скачивает свежий Canary через `autopif4.sh`, подбирает совместимый Pixel-профиль под ваш Android SDK (`A13`..`A17+`) и выставляет нужные параметры в `custom.pif.prop` (`spoofBuild`, `spoofProps`, `spoofVendingFinger`).
 
 2. **Перебор keybox из разных источников и проверка на бан**
-   По очереди проверяет **Specter**, **MeowDump**, **Yurikey** или ваш собственный URL. Перед установкой валидирует даты X.509 и сверяет каждый сертификат цепочки по живому списку отзывов Google CRL (`android.googleapis.com/attestation/status`). Если все публичные keybox забанены, модуль аккуратно переходит в режим `BASIC`, чтобы не получить пустые `Labels: []`.
+   По очереди проверяет **Specter**, **MeowDump**, **Yurikey** или ваш собственный URL (с приоритетом для `APPROVED` RKP keybox). Перед установкой валидирует даты X.509 и сверяет каждый сертификат цепочки по живому списку отзывов Google CRL (`android.googleapis.com/attestation/status`). Если все публичные keybox забанены, модуль аккуратно переходит в режим `BASIC`, чтобы не получить пустые `Labels: []`.
 
-3. **Автосинхронизация с Oh My KeyMint**
-   Прописывает `brand`, `device`, `manufacturer`, `model`, `product`, `vb_hash` и все 4 поля патча безопасности в `config.toml`, автоматически добавляет все установленные пользовательские приложения в `scoop` `injector.toml` (оставляя `system_server` и системные процессы под защитой фильтра), сбрасывает старый кеш аттестации Play Store и перезапускает OMK.
+3. **Автосинхронизация с Oh My KeyMint и RKP Manufacturer**
+   Прописывает `brand`, `device`, `manufacturer`, `model`, `product`, `vb_hash` и все 4 поля патча безопасности в `config.toml`, автоматически добавляет все установленные пользовательские приложения в `scoop` `injector.toml` (оставляя `system_server` и системные процессы под защитой фильтра), извлекает производителя `RKP map[3]` для синхронизации `ro.product.manufacturer` до старта `zygote` (`post-fs-data.sh`), сбрасывает старый кеш аттестации Play Store и перезапускает OMK.
 
 4. **Собственная система проверки Integrity**
    Тихо в фоне запрашивает реальный вердикт Play Integrity (без открытия Play Маркета, имитации нажатий, сторонних чекеров и со сбросом локального лимита `-8`) и показывает статус по трём уровням: Basic, Device и Strong.
@@ -74,6 +74,7 @@
 |---|---|
 | `omk_pif_sync_keep_keybox` | Не перезаписывать ваш приватный `keybox.xml` при автосинхронизации |
 | `omk_pif_sync_no_tangorpro` | Оставлять случайный профиль от `autopif4.sh` без подбора под SDK |
+| `omk_pif_sync_no_mfr_spoof` | Не синхронизировать `ro.product.manufacturer` с `RKP map[3]` при загрузке |
 
 ---
 

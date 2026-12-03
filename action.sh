@@ -68,6 +68,7 @@ if [ "$AUTO_MODE" = "1" ]; then
 
   OMK_SCOOP_UPDATED=0
   ensure_injector_scoop || true
+  sync_rkp_manufacturer "$OMK_KEYBOX" || true
 
   if [ "$kb_live" -ge 1 ] && [ -f "$PIF_DIR/custom.pif.prop" ]; then
     need_reload=0
@@ -94,6 +95,11 @@ if [ "$AUTO_MODE" = "1" ]; then
     cur_s=$(printf '%s\n' "$cur_check" | sed -n 's/^RESULT_STRONG=//p' | head -n 1)
     if [ "$cur_b" = "1" ] && [ "$cur_d" = "1" ] && [ "$cur_s" = "1" ]; then
       trace_msg "Все 3 галочки (Basic, Device, Strong) уже есть — фингерпринт и keybox не меняем!"
+      if rkp_need=$(check_rkp_mfr_reboot); [ "$?" -ne 0 ]; then
+        trace_msg "Производитель RKP ($rkp_need) сохранён — перезагрузите устройство для применения до старта zygote"
+        echo "RESULT_MFR_REBOOT=1"
+        echo "RESULT_RKP_MFR=$rkp_need"
+      fi
       echo "RESULT_FALLBACK=NONE"
       echo "RESULT_SKIPPED_UPDATE=1"
       printf '%s\n' "$cur_check"
@@ -143,6 +149,11 @@ if [ "$AUTO_MODE" = "1" ]; then
     as=$(printf '%s\n' "$after_kb" | sed -n 's/^RESULT_STRONG=//p' | head -n 1)
     if [ "$ab" = "1" ] && [ "$ad" = "1" ] && [ "$as" = "1" ]; then
       trace_msg "Новый keybox + текущий фингерпринт прошли все 3 проверки!"
+      if rkp_need=$(check_rkp_mfr_reboot); [ "$?" -ne 0 ]; then
+        trace_msg "Производитель RKP ($rkp_need) сохранён — перезагрузите устройство для применения до старта zygote"
+        echo "RESULT_MFR_REBOOT=1"
+        echo "RESULT_RKP_MFR=$rkp_need"
+      fi
       echo "RESULT_FALLBACK=NONE"
       printf '%s\n' "$after_kb"
       log_msg "Action complete (auto=1, keybox=REPLACED, fp=KEPT)"
@@ -158,6 +169,11 @@ if [ "$AUTO_MODE" = "1" ]; then
   reload_omk
   cleanup_google
 
+  if rkp_need=$(check_rkp_mfr_reboot); [ "$?" -ne 0 ]; then
+    trace_msg "Производитель RKP ($rkp_need) сохранён — перезагрузите устройство для применения до старта zygote"
+    echo "RESULT_MFR_REBOOT=1"
+    echo "RESULT_RKP_MFR=$rkp_need"
+  fi
   echo "RESULT_FALLBACK=NONE"
   verify_and_autofix_fingerprint || true
   log_msg "Action complete (auto=1, keybox=VALID)"
@@ -188,17 +204,29 @@ if [ "$kb_ok" -ne 0 ]; then
   else
     set_omk_injector_enabled true || { reload_omk; trace_msg "ОШИБКА: небезопасный фильтр OMK"; exit 1; }
     set_pif_prop spoofProvider 0
+    sync_rkp_manufacturer "$OMK_KEYBOX" || true
     reload_omk
     cleanup_google
     trace_msg "Сохранён локальный keybox (CRL недоступен офлайн)"
+    if rkp_need=$(check_rkp_mfr_reboot); [ "$?" -ne 0 ]; then
+      trace_msg "Производитель RKP ($rkp_need) сохранён — перезагрузите устройство для применения до старта zygote"
+      echo "RESULT_MFR_REBOOT=1"
+      echo "RESULT_RKP_MFR=$rkp_need"
+    fi
     echo "RESULT_FALLBACK=NONE"
     log_msg "Action complete (auto=0, keybox=KEPT_OFFLINE)"
   fi
 else
   set_omk_injector_enabled true || { reload_omk; trace_msg "ОШИБКА: небезопасный фильтр OMK"; exit 1; }
   set_pif_prop spoofProvider 0
+  sync_rkp_manufacturer "$OMK_KEYBOX" || true
   reload_omk
   cleanup_google
+  if rkp_need=$(check_rkp_mfr_reboot); [ "$?" -ne 0 ]; then
+    trace_msg "Производитель RKP ($rkp_need) сохранён — перезагрузите устройство для применения до старта zygote"
+    echo "RESULT_MFR_REBOOT=1"
+    echo "RESULT_RKP_MFR=$rkp_need"
+  fi
   echo "RESULT_FALLBACK=NONE"
   verify_and_autofix_fingerprint || true
   log_msg "Action complete (auto=0, keybox=VALID)"

@@ -31,10 +31,10 @@ Unlike TrickyStore, **Oh My KeyMint** acts as a full TEE partition emulator rath
    Pulls fresh Canary builds via `autopif4.sh`, selects a compatible Pixel profile for your device's Android SDK (`A13` through `A17+`), and sets the right flags in `custom.pif.prop` (`spoofBuild`, `spoofProps`, `spoofVendingFinger`).
 
 2. **Multi-source keybox rotation and ban checks**
-   Scans **Specter**, **MeowDump**, **Yurikey**, or your custom URL in order. Every certificate in the chain is checked for expiry and verified against Google's live CRL (`android.googleapis.com/attestation/status`) before it ever touches your system. If every public keybox is revoked, the module drops cleanly to `BASIC` mode instead of leaving you with `Labels: []`.
+   Scans **Specter**, **MeowDump**, **Yurikey**, or your custom URL in order (prioritizing `APPROVED` RKP keyboxes). Every certificate in the chain is checked for expiry and verified against Google's live CRL (`android.googleapis.com/attestation/status`) before it ever touches your system. If every public keybox is revoked, the module drops cleanly to `BASIC` mode instead of leaving you with `Labels: []`.
 
-3. **Auto-sync with Oh My KeyMint**
-   Writes matching `brand`, `device`, `manufacturer`, `model`, `product`, `vb_hash`, and all 4 security patch fields into `config.toml`, automatically adds all installed user apps to `injector.toml` `scoop` (while keeping `system_server` / system packages safely blocked), clears stale Play Store attestation cache, and reloads OMK.
+3. **Auto-sync with Oh My KeyMint & RKP Manufacturer**
+   Writes matching `brand`, `device`, `manufacturer`, `model`, `product`, `vb_hash`, and all 4 security patch fields into `config.toml`, automatically adds all installed user apps to `injector.toml` `scoop` (while keeping `system_server` / system packages safely blocked), extracts the active keybox's `RKP map[3]` manufacturer for pre-zygote `ro.product.manufacturer` alignment (`post-fs-data.sh`), clears stale Play Store attestation cache, and reloads OMK.
 
 4. **Proprietary autonomous Integrity verification**
    Checks your real Play Integrity verdict silently in the background (no opening Play Store, no screen tapping, no third-party checker apps, automatic `-8` throttle counter reset) and shows Basic, Device, and Strong status right on screen.
@@ -74,6 +74,7 @@ Unlike TrickyStore, **Oh My KeyMint** acts as a full TEE partition emulator rath
 |---|---|
 | `omk_pif_sync_keep_keybox` | Keep your private `keybox.xml` instead of pulling from public providers |
 | `omk_pif_sync_no_tangorpro` | Keep the random Canary device picked by `autopif4.sh` |
+| `omk_pif_sync_no_mfr_spoof` | Disable pre-zygote `ro.product.manufacturer` alignment with RKP `map[3]` |
 
 ---
 
